@@ -1,0 +1,37 @@
+# Keil uVision build artifacts & listings
+Listings/
+Objects/
+*.axf
+*.o
+*.d
+*.dep
+*.crf
+*.htm
+*.lnp
+*.map
+*.lst
+*.i
+*.__i
+*.fed
+*.tra
+*.plg
+*.bak
+*.build_log.htm
+
+# Keil uVision user-specific & debug files
+*.uvguix.*
+*.scvd
+
+# Local notes & delivery archives/videos (kept out of Git)
+ALERT.txt
+extrapoints.zip
+*.mp4
+*.avi
+
+# OS & editor files
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Pdfs
+*.pdf

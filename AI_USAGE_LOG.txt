@@ -1,0 +1,3 @@
+Lista delle cose per cui ho usato l'AI:
+- Rifinitura del piano di implementazione base
+- Creazione .gitignore e bozza iniziale del README.md
