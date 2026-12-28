@@ -1,18 +1,21 @@
 #ifndef MUSIC_H
 #define MUSIC_H
 
+#include "stdint.h"
 
 //Default: 1.65
 #define SPEEDUP 1.6
 
 #define TIMERSCALER 1
-
+#define DIM_SINTAB 45
 #define SECOND 0x17D7840 * TIMERSCALER
 
 
 typedef char BOOL;
 #define TRUE 1
 #define FALSE 0
+
+extern const uint16_t SinTab[];
 
 typedef enum note_durations
 {

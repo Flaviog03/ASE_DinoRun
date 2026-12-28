@@ -26,9 +26,28 @@ Implementazione del **Dinosaur Game** (Extra Points — *Architetture dei Sistem
 - **Tema grafico (*Grinch Christmas Edition*)**: personaggio principale a tema Grinch (animazione di corsa e salto), ostacoli bassi superabili con salto singolo (es. pacco regalo), ostacoli alti superabili esclusivamente con doppio salto (es. albero di Natale alto) e sfondo invernale scorrevole sincronizzato con la velocità del potenziometro.
 - **Pulsante Touch `Add Time` (`+10s`)**: attivo **esclusivamente nello stato `Playing`**. È disabilitato nello stato `Ready` (per evitare accumuli di tempo prima dell'inizio della partita) e ignorato nello stato `Paused` (in conformità con la Spec. 2, che richiede di ignorare ogni input eccetto `KEY1` in pausa).
 - **Pulsante Touch `Stats` e persistenza delle statistiche**: mostra l'*all-time best score* e il *tempo totale aggiunto tramite touch panel*, entrambi mantenuti cumulativamente in RAM per tutta la durata della sessione dall'accensione/reset hardware (sopravvivono al Game Over gestito dall'`SVC_Handler`). In stato `Paused` il touch è ignorato (Spec. 2).
-- **Macro `MOCK_SCHEDA` (calibrazione TouchPanel)**: definita in `mainTemplate/Source/sample.c` (`1` = simulatore con parametri di calibrazione pre-acquisiti per saltare la calibrazione ad ogni avvio di debug; `0` = scheda fisica con esecuzione completa di `TouchPanel_Calibrate()`).
-- **Filtro anti-rumore Potenziometro**: lettura ADC filtrata con soglia/isteresi per compensare la non-idealità del potenziometro sull'emulatore e sulla scheda fisica.
+- **Macro `MOCK_SCHEDA` (calibrazione TouchPanel)**: definita in `mainTemplate/Source/sample.c` (`1` = simulatore, imposta la matrice tramite `calibrationConstants` e `setCalibrationMatrix()` saltando la calibrazione interattiva; `0` = scheda fisica con esecuzione completa di `TouchPanel_Calibrate()`).
+- **Acquisizione input e polling TouchPanel non bloccante**:
+  - Pulsanti `INT0`, `KEY1`, `KEY2`: rilevati via `EINT0..2` con debouncing nel `RIT` (50 ms) e riabilitazione sicura al rilascio (ripristino `PINSEL4`, azzeramento `EXTINT` e `NVIC_ClearPendingIRQ` prima di `NVIC_EnableIRQ`); le pressioni sono notificate al `main` come puri flag di evento `volatile`.
+  - Joystick a 5 direzioni (`P1.25`–`P1.29`): polling nel `RIT` con edge detection e `NONE` come valore iniziale `0` dell'`enum`.
+  - TouchPanel: il `RIT` alza ogni 50 ms il flag `flagTP`, mentre la lettura SPI (`Read_Ads7846()` + `getDisplayPoint()`) gira in *Thread mode* nel `main` con edge detection pressione/rilascio (`lastTouch`), evitando letture SPI dentro le ISR e ripetizioni multiple a dito premuto.
+- **Lettura Potenziometro (ADC)**: campionamento a 12 bit avviato ogni 50 ms dal `RIT` (`ADC_start_conversion()`) con rilevazione diretta su variazione (`AD_current != AD_last`), secondo lo schema dei laboratori del corso; eventuale filtro/soglia anti-rimbalzo verrà aggiunto solo se in fase di test risultasse visibile oscillazione con la non-idealità simulata o fisica.
 - **Generazione ostacoli con LFSR**: spaziatura pseudo-casuale con vincolo di distanza minima calcolata sulla velocità massima, così da garantire sempre spazio di atterraggio tra due ostacoli consecutivi (Spec. 3), e sospensione dello spawn durante la finestra del *Joystick Bonus* (Spec. 6).
+
+### Allocazione periferiche, timer e priorità NVIC
+
+Per mantenere una separazione netta tra grafica, temporizzazione di gioco, input e sintesi audio (e semplificare il debug tramite le finestre periferiche di Keil), le risorse hardware sono ripartite come segue:
+
+| Periferica / Driver | Periodo / Frequenza | Priorità NVIC | Responsabilità |
+| :--- | :--- | :---: | :--- |
+| **`TIMER0`** (`PCLK = 25 MHz`) | `40 ms` (`0x000F4240`, 25 FPS) | **3** | Tick del **frame di gioco** (notifica al `main` l'aggiornamento di fisica, movimento ostacoli/sfondo, collisioni e rendering incrementale) |
+| **`TIMER1`** (`PCLK = 25 MHz`) | `1 s` (`0x017D7840`) | **3** | Countdown del **tempo di gioco** (Spec. 7) e temporizzazione del **Joystick Bonus** (intervallo casuale + finestra 5 s, Spec. 6); in pausa viene congelato tramite `disable_timer(1)` |
+| **`TIMER2`** (`PCLK = 25 MHz`, `PCONP` bit 22) | Variabile (`45 × f_nota`) | **0** *(massima)* | Sintesi **onda audio su DAC** (`P0.26` → `LPC_DAC->DACR`) tramite tabella sinusoidale da 45 campioni (`SinTab`) |
+| **`TIMER3`** (`PCLK = 25 MHz`, `PCONP` bit 23) | Variabile (durata nota, `MCR = 7` *one-shot*) | **1** | **Durata / sequenziatore SFX**: si arresta automaticamente in hardware al match (`I + R + S` su `MR0`), mentre la ISR spegne `TIMER2` o avvia la nota successiva dell'effetto sonoro |
+| **`RIT`** (`CCLK = 100 MHz`) | `50 ms` (`0x004C4B40`) | **3** | **Debouncing** pulsanti (`INT0`, `KEY1`, `KEY2`), polling **Joystick** (`P1.25`–`P1.29`) con edge detection, trigger **ADC** (`ADC_start_conversion()`), notifica tick polling **TouchPanel** (`flagTP`) |
+| **`EINT0` / `EINT1` / `EINT2`** (`P2.10`–`P2.12`) | Fronte di discesa | **2** | Rilevamento istantaneo pressione `INT0` (Start), `KEY1` (Pausa), `KEY2` (Salto / Doppio Salto) e avvio del debouncing tramite `RIT` |
+| **`ADC`** (`P1.31` / `AD0.5`) | Avviato da `RIT` ogni 50 ms | **2** | Campionamento **potenziometro** (12 bit) per variare in tempo reale la velocità di gioco (Spec. 5) |
+| **`SVC`** (`SVC_Handler`) | Su evento Game Over | Default *(da Thread mode)* | Confronto/aggiornamento *all-time best score* e reset completo allo stato `Ready` (Spec. 12) |
 
 ### Gestione riproduzione audio
 
@@ -36,7 +55,7 @@ Lo speaker (DAC `AOUT` su `P0.26`) è dedicato esclusivamente alla riproduzione 
 
 1. **`IRQ_button.c` e `IRQ_RIT.c` (solo acquisizione input)**: gestiscono esclusivamente il debouncing dei pulsanti (`INT0`, `KEY1`, `KEY2`), il polling del joystick e l'avvio delle conversioni ADC (`ADC_start_conversion()`), notificando gli eventi tramite flag senza invocare `playNote()` né contenere logica di gioco. In questo modo si evitano effetti sonori "fantasma" su input non validi (es. pressione di `KEY2` in pausa, in stato `Ready` o dopo aver già esaurito i 2 salti in aria).
 2. **Logica di gioco nel `main` (trigger degli SFX)**: l'effetto sonoro viene avviato nel punto esatto in cui un'azione o un evento viene effettivamente validato dalla macchina a stati del gioco (chiamando `playNote()` per effetti a nota singola oppure affidando al modulo `music` una breve sequenza di 2–3 note).
-3. **`TIMER2_IRQHandler` e `TIMER3_IRQHandler` (riproduzione in background)**: `TIMER2` (priorità NVIC massima) invia i campioni sinusoidali al DAC, mentre `TIMER3` scandisce la durata della nota e, al termine, spegne i timer audio o avanza automaticamente alla nota successiva dell'effetto sonoro. La riproduzione resta quindi completamente non bloccante e disaccoppiata da `RIT_IRQHandler`.
+3. **`TIMER2_IRQHandler` e `TIMER3_IRQHandler` (riproduzione in background)**: `TIMER2` (priorità NVIC massima, periodico con `MCR = 3`) invia i campioni sinusoidali al DAC, mentre `TIMER3` è configurato in modalità **one-shot hardware (`MCR = 7`: Interrupt + Reset + Stop su `MR0`)** per scandire la durata della nota. Al match, `TIMER3` si ferma autonomamente azzerando `TCR[0]` (così `isNotePlaying()` rileva subito il termine) e `TIMER3_IRQHandler` spegne `TIMER2` oppure avvia la nota successiva dell'effetto sonoro. La riproduzione resta quindi completamente non bloccante e disaccoppiata da `RIT_IRQHandler`.
 
 ## Compilazione ed Esecuzione (Keil µVision)
 
@@ -44,6 +63,15 @@ Lo speaker (DAC `AOUT` su `P0.26`) è dedicato esclusivamente alla riproduzione 
 2. Scegliere il target:
    - **`SW_DEBUG`**: per sviluppo e debug sull'emulatore LandTiger (`SIMULATOR` definito).
    - **`LandTiger_LPC1768 (release)`**: per il build e il test finale sulla **scheda fisica LandTiger** (impostare `MOCK_SCHEDA` a `0`).
+
+## Stato di avanzamento (Milestone)
+
+- [x] **Milestone 0** — Setup repository Git, `.gitignore`, `README.md` e template Keil pulito
+- [x] **Milestone 1** — Integrazione e verifica layer driver hardware (`TIMER0..3`, `RIT`, `button_EXINT`, `joystick` 5 direzioni, `ADC`, `DAC/music`, `TouchPanel` + `MOCK_SCHEDA`)
+- [ ] **Milestone 2** — Infrastruttura grafica GLCD (primitive/sprite Grinch) e layout UI (`Ready`, Status Bar, pulsanti touch `Add Time`/`Stats`)
+- [ ] **Milestone 3** — Core gameplay (fisica salto/doppio salto, LFSR ostacoli bassi/alti, velocità potenziometro, countdown `TIMER1`, scoring)
+- [ ] **Milestone 4** — Joystick Bonus (5s), collisioni, Game Over tramite `SVC_Handler` e sequenziatore SFX completi
+- [ ] **Milestone 5** — Test su scheda fisica LandTiger (`release`), `setup.pdf`, video 4 min e consegna `extrapoints.zip`
 
 ## Struttura della Repository
 

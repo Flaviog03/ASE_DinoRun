@@ -16,7 +16,6 @@
  *----------------------------------------------------------------------------*/
 
 void joystick_init(void) {
-	/* joystick up functionality */
-  LPC_PINCON->PINSEL3 &= ~(3<<26);	//PIN mode GPIO (00b value per P1.29)
-	LPC_GPIO1->FIODIR   &= ~(1<<29);	//P1.25 Input (joysticks on PORT1 defined as Input) 
+    LPC_PINCON->PINSEL3 &= ~((3<<18) | (3<<20) | (3<<22) | (3<<24) | (3<<26));
+    LPC_GPIO1->FIODIR   &= ~((1<<25) | (1<<26) | (1<<27) | (1<<28) | (1<<29));
 }

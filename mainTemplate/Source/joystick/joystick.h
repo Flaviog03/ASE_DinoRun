@@ -7,6 +7,23 @@
 ** Correlated files:    lib_joystick.c, funct_joystick.c
 **--------------------------------------------------------------------------------------------------------       
 *********************************************************************************************************/
+#ifndef JOYSTICK_H
+#define JOYSTICK_H
 
 /* lib_joystick */
 void joystick_init(void);
+
+
+
+// NONE è il primo elemento perché evitare una falsa pressione
+// di UP all'inizializzazione 
+typedef enum directions{
+	NONE,													
+	UP,
+	DOWN,
+	RIGHT,
+	LEFT,
+	CENTER
+}direction_t;
+
+#endif

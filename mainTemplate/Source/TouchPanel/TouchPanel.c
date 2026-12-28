@@ -495,7 +495,8 @@ void TouchPanel_Calibrate(void)
    Ptr = Read_Ads7846();
    }
    while( Ptr == (void*)0 );
-   ScreenSample[i].x = Ptr->x; ScreenSample[i].y = Ptr->y;
+   ScreenSample[i].x = Ptr->x; 
+	 ScreenSample[i].y = Ptr->y;
 	 DeleteCross(DisplaySample[i].x,DisplaySample[i].y);
   }
   setCalibrationMatrix( &DisplaySample[0],&ScreenSample[0],&matrix ) ;  /* 送入值得到参数 */	   
