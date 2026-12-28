@@ -1,3 +1,5 @@
 Lista delle cose per cui ho usato l'AI:
 - Rifinitura del piano di implementazione base
 - Creazione .gitignore e bozza iniziale del README.md
+- Code review / supporto tecnico sui driver (Milestone 1) e aggiornamento README.md
+
