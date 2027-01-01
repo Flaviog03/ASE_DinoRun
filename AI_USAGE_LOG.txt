@@ -2,4 +2,9 @@ Lista delle cose per cui ho usato l'AI:
 - Rifinitura del piano di implementazione base
 - Creazione .gitignore e bozza iniziale del README.md
 - Code review / supporto tecnico sui driver (Milestone 1) e aggiornamento README.md
+- Definizione palette colori RGB565 in grinch.h e grinch.c
+- Creazione matrici pixel-art degli sprite (grinch, paccoRegalo, alberoNatale, fioccoNeve) in grinch.h e grinch.c
+- Calcolo coordinate degli elementi visivi sul Touch Screen
+
+
 

@@ -30,6 +30,8 @@
 #include "joystick/joystick.h"
 #include "button_EXINT/button.h"
 #include "music/music.h"
+#include "grinch/grinch.h"
+#include "UI/ui.h"
 
 #ifdef SIMULATOR
 extern uint8_t ScaleFlag; // <- ScaleFlag needs to visible in order for the emulator to find the symbol (can be placed also inside system_LPC17xx.h but since it is RO, it needs more work)
@@ -44,6 +46,11 @@ typedef enum game_states{
 	PLAY
 }game_states_t;
 
+typedef enum panels{
+	PLAYGROUND,
+	STATISTICS
+}panel_t;
+
 typedef struct tp_control_flag{
 	Coordinate coordinates;
 	int flag;
@@ -57,6 +64,8 @@ extern volatile int INT0;
 extern volatile int flagTP;
 
 static tp_control_flag_t lastTouch;														// Serve a capire se un determinato punto del TP era già stato toccato al precedente tick del RIT
+static statusBar_t statusBarValues;
+static int totalTimeAdded;													// Per statistiche di gioco
 
 Coordinate calibrationConstants[3] = {
 	{0x02FF, 0x0233},
@@ -69,6 +78,8 @@ int main(void)
 	/* --- inizializzazione variabili utili ---*/
 	
 	game_states_t currentState = READY;
+	panel_t activePanel = PLAYGROUND;
+	
 	int jumpCounter = 0;
 	
 	/* --- fine inizializzazione variaibli --- */
@@ -98,7 +109,7 @@ int main(void)
 	
 	/* --- fine inizializzazione driver --- */
 	
-	LCD_Clear(White);
+	// LCD_Clear(White);
 	// GUI_Text(0, 280, (uint8_t *) " touch here : 1 sec to clear  ", Red, White);
 	// LCD_DrawLine(0, 0, 200, 200, White);
 	
@@ -121,6 +132,18 @@ int main(void)
 	LPC_SC->PCON |= 0x1;									/* power-down	mode										*/
 	LPC_SC->PCON &= ~(0x2);						
 	
+	// Setup schermo
+	setupScreen();
+	
+	// drawOnScreen(0, 0, 12, 14, grinch[0], paletteGioco, 5, 1);
+	
+	// StatusBarValues initialization
+	statusBarValues.HI = statusBarValues.SCR = 0;
+	statusBarValues.MUL = 1;
+	statusBarValues.TIME = 10;
+	printStatusBar(&statusBarValues);
+	totalTimeAdded = 0;
+	
   while (1)	
   {
 		__ASM("wfi");
@@ -130,8 +153,9 @@ int main(void)
 		// Avvio partita
 		if(INT0){
 			INT0 = 0;
-			
-			if(currentState == READY){
+			if(currentState == READY && activePanel == PLAYGROUND){
+				drawClippedRectangle(16, 72, 205, 90, paletteGioco[cieloTrasparente]);
+				switchButtonState();				// Attivo bottone per +10s
 				currentState = PLAY;
 				enable_timer(1);						// Timer 1 va abilitato solo quando parte la partita
 			}
@@ -141,11 +165,13 @@ int main(void)
 		if(KEY1){
 			KEY1 = 0;
 			
-			if(currentState == PAUSE){
+			if(currentState == PAUSE && activePanel == PLAYGROUND){
+				switchButtonState();
 				currentState = PLAY;
 				enable_timer(1);
 			}
-			else if(currentState == PLAY){
+			else if(currentState == PLAY && activePanel == PLAYGROUND){
+				switchButtonState();
 				currentState = PAUSE;
 				disable_timer(1);
 			}
@@ -155,13 +181,14 @@ int main(void)
 		if(KEY2){
 			KEY2 = 0;
 			
-			if(currentState == PLAY && jumpCounter < 2){
+			if(currentState == PLAY  && activePanel == PLAYGROUND && jumpCounter < 2){
 				jumpCounter++;
 
 				NOTE n;
 				n.duration = time_semibiscroma;
 				n.freq = a3;
 				playNote(n);
+				BOOL isP = isNotePlaying();
 			}
 		}
 		
@@ -178,20 +205,60 @@ int main(void)
 			flagTP = 0;
 			
 			if(getDisplayPoint(&display, Read_Ads7846(), &matrix)){ // Se ricevo una lettura valida
-				lastTouch.flag++; // Blocco tocchi accidentali : serve un tocco prolungato per conferma
+				if(lastTouch.flag < 3)
+					lastTouch.flag++; // Blocco tocchi accidentali : serve un tocco prolungato per conferma
+				
 				if(lastTouch.flag == 2){			
 					// Logica protezione per letture multiple con dito giù
 					
-					lastTouch.coordinates.x = display.x;
-					lastTouch.coordinates.y = display.y;
+					lastTouch.coordinates.x = display.x;				// Salvataggio coordinate per debug
+					lastTouch.coordinates.y = display.y;				// Salvataggio coordinate per debug
 					
-					// Chiamo funzione
+					// Controllo dove cade il tocco
+					// Logica di gioco: il tempo può essere aggiunto solo mentre si è in PLAY
+					// Logica di gioco: al massimo si può raggiungere un tempo di gioco di 60 sec
+					if(isTouchInAddTime(display.x, display.y) && currentState == PLAY && activePanel == PLAYGROUND){
+						if(statusBarValues.TIME + 10 > 60){
+							totalTimeAdded += 60 - statusBarValues.TIME;
+							statusBarValues.TIME = 60;
+						}
+						else{
+							statusBarValues.TIME += 10;
+							totalTimeAdded += 10;
+						}
+					
+						updateTime(&statusBarValues);
+					}
+					
+					if(isTouchInFn(display.x, display.y) && currentState != PAUSE){
+						if(activePanel == PLAYGROUND){
+							activePanel = STATISTICS;
+							
+							if(currentState == PLAY){
+								disable_timer(1);					// Disattivo timer di gioco
+								switchButtonState();			// Disabilito pulsante addTime
+							}
+							
+							setupStatsFrame(statusBarValues, totalTimeAdded);
+						}
+						else{
+							activePanel = PLAYGROUND;
+							
+							if(currentState == PLAY){
+								enable_timer(1);
+								switchButtonState();
+							}
+							setupPlayFrame(currentState == READY);
+						}
+					}
 				}
 			}
 			else{ // Rilascio
 				lastTouch.flag = 0;
 			}
 		}
+		
+		
   }
 }
 

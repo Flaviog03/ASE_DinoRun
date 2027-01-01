@@ -667,7 +667,155 @@ void GUI_Text(uint16_t Xpos, uint16_t Ypos, uint8_t *str,uint16_t Color, uint16_
     while ( *str != 0 );
 }
 
+/* --- FUNZIONI AUSILIARIE GIOCHINO --- */
+// Ritorna 1 se disegna
+// Ritorno 0 se non disegna
+int drawClippedRectangle(int16_t o_x, int16_t o_y, int16_t lenght, int16_t height, uint16_t color){
+	// Uscita di sicurezza
+	if(lenght <= 0 || height <= 0)
+		return 0;
+	
+	// Se inizia fuori dal bordo -> esci
+	if(o_x >= MAX_X || o_y >= MAX_Y)
+		return 0;
+		
+	// Calcolo coordinate
+	int x = o_x + lenght;
+	int y = o_y + height;
+	
+	// Se finisce prima dello schermo -> esci
+	if(x <= 0 || y <= 0)
+		return 0;
+	
+	/* Condizioni certe
+	// o_x < x
+	// o_Y < y
+	*/
+	
+	// Clipping inferiore -> disegnamo solo la parte positiva
+	o_x = (o_x < 0) ? 0 : o_x;
+	o_y = (o_y < 0) ? 0 : o_y;
+	
+	// Clipping superiore -> disegnamo solo la parte
+	x = (x > MAX_X) ? MAX_X : x;
+	y = (y > MAX_Y) ? MAX_Y : y;
+	
+	// Disegno effettivo
+	for(int i = o_y ; i < y ; i++){ // Per ogni riga del display
+		LCD_SetCursor((uint16_t)o_x, (uint16_t)i);
+		LCD_WriteIndex(0x0022);
+		
+		for(int j = o_x ; j < x ; j++)
+			LCD_WriteData(color);
+	}
+	return 1;
+}
 
+// Sostanzialmente un wrapper per drawClippedRectangle
+// Restituisce:
+// 	- 1 se almeno un bordo è visibile sullo schermo
+// 	- 0 in caso di fallimento
+int rectangularFrame(int16_t o_x, int16_t o_y, int16_t lenght, int16_t height, uint16_t color, uint16_t thickness){
+	int8_t success = 0;
+	
+	// Uscita di sicurezza
+	if(lenght <= 0 || height <= 0 || thickness == 0)
+		return 0;
+	
+	// Caso limite che permette pruning
+	if(2*thickness >= lenght || 2*thickness >= height){
+		return drawClippedRectangle(o_x, o_y, lenght, height, color);
+	}
+	
+	/* --- Calcolo limiti e bordi --- */
+	
+	// Bordo superiore
+	success |= drawClippedRectangle(o_x, o_y, lenght, thickness, color);
+	
+	// Bordo inferiore
+	success |= drawClippedRectangle(o_x, o_y + height - thickness, lenght, thickness, color);
+	
+	// Lato sinistro
+	success |= drawClippedRectangle(o_x, o_y+thickness, thickness, height - 2 * thickness, color);
+	
+	// Lato destro
+	success |= drawClippedRectangle(o_x + lenght - thickness, o_y + thickness, thickness, height - 2 * thickness, color);
+	
+	return success;
+}
+
+// Funzione effettiva per il disegno sullo schermo
+int drawOnScreen(int16_t o_x, int16_t o_y, int16_t lenght, int16_t height, const uint8_t *spriteRepresentation1D, const uint16_t *RGBMatrix, uint8_t scalingFactor, uint8_t transparencyFlag){
+	// Variaibli locali
+	int x_f, y_f;
+	int x_i, y_i;
+	int colSprite, rigaSprite;
+	int rgbIndex;
+	
+	// Uscita di sicurezza
+	if(height <= 0 || lenght <= 0 || scalingFactor == 0 || spriteRepresentation1D == 0 || RGBMatrix == 0)
+		return 0;
+	
+	// Calcolo dimensioni
+	x_f = o_x + lenght * scalingFactor;
+	y_f = o_y + height * scalingFactor;
+	
+	// Verifica dimensioni
+	if(x_f <= 0 || o_x >= MAX_X || y_f <= 0 || o_y >= MAX_Y)
+		return 0;
+	
+	// Clipping 
+	/*
+		Si salvano i limiti in x_i/y_i mantenendo o_x/o_y originali per calcolare correttamente
+		rigaSprite e colSprite anche quando lo sprite sborda in negativo
+	*/
+	x_i = (o_x < 0) ? 0 : o_x;		
+	y_i = (o_y < 0) ? 0 : o_y;
+	x_f = (x_f > MAX_X) ? MAX_X : x_f;
+	y_f = (y_f > MAX_Y) ? MAX_Y : y_f;
+	
+	// Drawing effettivo
+	for(int i = y_i ; i < y_f ; i++){
+		// Calcolo numero di riga dentro l'array dello sprite
+		rigaSprite = (i - o_y) / scalingFactor;
+		
+		// Se il flag è zero ridisegna i pixel dello schermo con quelli di RGBMatrix
+		// Serve ad esempio nella transizione tra i frame di corsa dello sprite
+		// a fargli sovrascrivere la vecchia posizione delle gambe con quella dello sfondo 
+		if(transparencyFlag == 0){
+			LCD_SetCursor((uint16_t)x_i, (uint16_t)i);
+			LCD_WriteIndex(0x0022);
+			
+			for(int j = x_i ; j < x_f ; j++){
+				colSprite = (j - o_x) / scalingFactor;
+				rgbIndex = spriteRepresentation1D[rigaSprite * lenght + colSprite];
+				LCD_WriteData(RGBMatrix[rgbIndex]);
+			}
+		}
+		else{		// In questo caso i pixel attorno alla sagoma non vengono toccati
+			int sincCurs = 0;
+			
+			for(int j = x_i ; j < x_f ; j++){
+				colSprite = (j - o_x) / scalingFactor;
+				rgbIndex = spriteRepresentation1D[rigaSprite * lenght + colSprite];
+				
+				if(rgbIndex == 0){
+					sincCurs = 0;
+				}
+				else{
+					if(!sincCurs){
+						LCD_SetCursor((uint16_t)j,(uint16_t)i);
+						LCD_WriteIndex(0x0022);
+						sincCurs = 1;
+					}
+					LCD_WriteData(RGBMatrix[rgbIndex]);
+				}
+			}
+		}
+	}
+	
+	return 1;
+}
 
 /*********************************************************************************************************
       END FILE

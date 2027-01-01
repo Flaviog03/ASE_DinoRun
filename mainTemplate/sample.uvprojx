@@ -709,6 +709,36 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>grinch</GroupName>
+          <Files>
+            <File>
+              <FileName>grinch.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Source\grinch\grinch.c</FilePath>
+            </File>
+            <File>
+              <FileName>grinch.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Source\grinch\grinch.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>UI</GroupName>
+          <Files>
+            <File>
+              <FileName>ui.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Source\UI\ui.c</FilePath>
+            </File>
+            <File>
+              <FileName>ui.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Source\UI\ui.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>::CMSIS</GroupName>
         </Group>
       </Groups>
@@ -1036,7 +1066,7 @@
             <uC99>0</uC99>
             <uGnu>0</uGnu>
             <useXO>0</useXO>
-            <v6Lang>1</v6Lang>
+            <v6Lang>3</v6Lang>
             <v6LangP>3</v6LangP>
             <vShortEn>1</vShortEn>
             <vShortWch>1</vShortWch>
@@ -1361,6 +1391,36 @@
               <FileName>lib_joystick.c</FileName>
               <FileType>1</FileType>
               <FilePath>.\Source\joystick\lib_joystick.c</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>grinch</GroupName>
+          <Files>
+            <File>
+              <FileName>grinch.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Source\grinch\grinch.c</FilePath>
+            </File>
+            <File>
+              <FileName>grinch.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Source\grinch\grinch.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>UI</GroupName>
+          <Files>
+            <File>
+              <FileName>ui.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>.\Source\UI\ui.c</FilePath>
+            </File>
+            <File>
+              <FileName>ui.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>.\Source\UI\ui.h</FilePath>
             </File>
           </Files>
         </Group>

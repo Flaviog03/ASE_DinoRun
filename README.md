@@ -24,8 +24,8 @@ Implementazione del **Dinosaur Game** (Extra Points — *Architetture dei Sistem
 ## Scelte implementative
 
 - **Tema grafico (*Grinch Christmas Edition*)**: personaggio principale a tema Grinch (animazione di corsa e salto), ostacoli bassi superabili con salto singolo (es. pacco regalo), ostacoli alti superabili esclusivamente con doppio salto (es. albero di Natale alto) e sfondo invernale scorrevole sincronizzato con la velocità del potenziometro.
-- **Pulsante Touch `Add Time` (`+10s`)**: attivo **esclusivamente nello stato `Playing`**. È disabilitato nello stato `Ready` (per evitare accumuli di tempo prima dell'inizio della partita) e ignorato nello stato `Paused` (in conformità con la Spec. 2, che richiede di ignorare ogni input eccetto `KEY1` in pausa).
-- **Pulsante Touch `Stats` e persistenza delle statistiche**: mostra l'*all-time best score* e il *tempo totale aggiunto tramite touch panel*, entrambi mantenuti cumulativamente in RAM per tutta la durata della sessione dall'accensione/reset hardware (sopravvivono al Game Over gestito dall'`SVC_Handler`). In stato `Paused` il touch è ignorato (Spec. 2).
+- **Pulsante Touch `Add Time` (`+10s`)**: attivo **esclusivamente nello stato `PLAY`**, con un tetto massimo di **60 secondi** di tempo rimanente (coerente con la formattazione compatta in Status Bar e per mantenere la sfida del countdown); al raggiungimento del cap vengono sommati nel contatore cumulativo solo i secondi effettivamente aggiunti. È disabilitato in `READY` (per evitare accumuli prima dell'avvio) e ignorato in `PAUSE` (Spec. 2).
+- **Pulsante Touch `Stats` / `Back` e persistenza delle statistiche**: apribile sia in `READY` sia in `PLAY` (se aperto in `PLAY`, congela temporaneamente `TIMER1` e la scena finché non si torna indietro con `Back`, senza far perdere la partita; ignorato in `PAUSE` per Spec. 2). Mostra l'*all-time best score* e il *tempo totale aggiunto tramite touch panel*, entrambi cumulativi dall'accensione/reset hardware (sopravvivono al Game Over / `SVC_Handler`).
 - **Macro `MOCK_SCHEDA` (calibrazione TouchPanel)**: definita in `mainTemplate/Source/sample.c` (`1` = simulatore, imposta la matrice tramite `calibrationConstants` e `setCalibrationMatrix()` saltando la calibrazione interattiva; `0` = scheda fisica con esecuzione completa di `TouchPanel_Calibrate()`).
 - **Acquisizione input e polling TouchPanel non bloccante**:
   - Pulsanti `INT0`, `KEY1`, `KEY2`: rilevati via `EINT0..2` con debouncing nel `RIT` (50 ms) e riabilitazione sicura al rilascio (ripristino `PINSEL4`, azzeramento `EXTINT` e `NVIC_ClearPendingIRQ` prima di `NVIC_EnableIRQ`); le pressioni sono notificate al `main` come puri flag di evento `volatile`.
@@ -57,6 +57,18 @@ Lo speaker (DAC `AOUT` su `P0.26`) è dedicato esclusivamente alla riproduzione 
 2. **Logica di gioco nel `main` (trigger degli SFX)**: l'effetto sonoro viene avviato nel punto esatto in cui un'azione o un evento viene effettivamente validato dalla macchina a stati del gioco (chiamando `playNote()` per effetti a nota singola oppure affidando al modulo `music` una breve sequenza di 2–3 note).
 3. **`TIMER2_IRQHandler` e `TIMER3_IRQHandler` (riproduzione in background)**: `TIMER2` (priorità NVIC massima, periodico con `MCR = 3`) invia i campioni sinusoidali al DAC, mentre `TIMER3` è configurato in modalità **one-shot hardware (`MCR = 7`: Interrupt + Reset + Stop su `MR0`)** per scandire la durata della nota. Al match, `TIMER3` si ferma autonomamente azzerando `TCR[0]` (così `isNotePlaying()` rileva subito il termine) e `TIMER3_IRQHandler` spegne `TIMER2` oppure avvia la nota successiva dell'effetto sonoro. La riproduzione resta quindi completamente non bloccante e disaccoppiata da `RIT_IRQHandler`.
 
+### Rendering GLCD, primitive ottimizzate e rappresentazione degli sprite
+
+Per ottenere un aggiornamento fluido a 25 FPS senza flickering e senza consumare la RAM del microcontrollore (`32 KB`), il sottosistema grafico in `GLCD.c` adotta tre scelte mirate:
+
+1. **Scrittura a scanline in GRAM (`0x0022`) con clipping**: invece di invocare `LCD_SetPoint` pixel per pixel (che ripete tre `LCD_WriteIndex` con `wait_delay(22)` per ogni punto), `drawClippedRectangle` sfrutta l'auto-incremento orizzontale del controller TFT (`DISP_ORIENTATION == 0`): imposta `LCD_SetCursor` + `LCD_WriteIndex(0x0022)` **una sola volta per riga** e trasmette i pixel della riga in sequenza con `LCD_WriteData`. Il clipping su coordinate con segno (`int16_t`) protegge sempre i limiti `[0, MAX_X) × [0, MAX_Y)` quando gli ostacoli entrano o escono dai bordi; `rectangularFrame` è realizzato come wrapper leggero che delega i 4 lati a `drawClippedRectangle`.
+2. **Sprite come array 1D piatti di indici + palette RGB565**: ogni sprite è rappresentato da un array piatto `const uint8_t *` (indicizzato via `r * W + c`) abbinato a una palette `const uint16_t *` RGB565. Questa scelta offre tre vantaggi:
+   - **Riuso completo**: un'unica funzione di disegno (`drawOnScreen`) gestisce sprite di qualsiasi dimensione (Grinch, ostacoli bassi/alti, elementi di sfondo), supportando fattore di scala e clipping.
+   - **Metà occupazione di memoria** (`1 byte` per pixel invece di `2 byte` RGB565) e pixel-art direttamente leggibile nel sorgente.
+   - **Allocazione in Flash (`const`)**: sprite e palette risiedono nei `512 KB` di Flash dell'LPC1768 lasciando libera la RAM (`32 KB`).
+3. **Modalità opaca veloce e trasparenza su indice `0`**: `drawOnScreen` supporta sia lo streaming continuo dell'intera riga (modalità opaca) sia la trasparenza sui pixel con indice `0`, riposizionando il cursore GRAM solo all'inizio di ciascun segmento contiguo di pixel visibili per evitare di sovrascrivere lo sfondo o gli elementi adiacenti (es. il Grinch che salta davanti a nuvole/fiocchi o sopra la punta di un ostacolo).
+4. **Macro `PRESTAZIONI`**: definita in `UI/ui.h` per attivare/disattivare gli effetti di nevicata dinamica durante la corsa qualora servisse alleggerire il carico grafico su scheda fisica, mantenendo sempre la schermata iniziale decorata.
+
 ## Compilazione ed Esecuzione (Keil µVision)
 
 1. Aprire il progetto `mainTemplate/sample.uvprojx` in Keil µVision.
@@ -68,7 +80,7 @@ Lo speaker (DAC `AOUT` su `P0.26`) è dedicato esclusivamente alla riproduzione 
 
 - [x] **Milestone 0** — Setup repository Git, `.gitignore`, `README.md` e template Keil pulito
 - [x] **Milestone 1** — Integrazione e verifica layer driver hardware (`TIMER0..3`, `RIT`, `button_EXINT`, `joystick` 5 direzioni, `ADC`, `DAC/music`, `TouchPanel` + `MOCK_SCHEDA`)
-- [ ] **Milestone 2** — Infrastruttura grafica GLCD (primitive/sprite Grinch) e layout UI (`Ready`, Status Bar, pulsanti touch `Add Time`/`Stats`)
+- [x] **Milestone 2** — Infrastruttura grafica GLCD (primitive/sprite Grinch) e layout UI (`Ready`, Status Bar, pulsanti touch `Add Time`/`Stats`)
 - [ ] **Milestone 3** — Core gameplay (fisica salto/doppio salto, LFSR ostacoli bassi/alti, velocità potenziometro, countdown `TIMER1`, scoring)
 - [ ] **Milestone 4** — Joystick Bonus (5s), collisioni, Game Over tramite `SVC_Handler` e sequenziatore SFX completi
 - [ ] **Milestone 5** — Test su scheda fisica LandTiger (`release`), `setup.pdf`, video 4 min e consegna `extrapoints.zip`

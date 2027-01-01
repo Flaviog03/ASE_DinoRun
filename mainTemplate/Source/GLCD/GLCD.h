@@ -95,6 +95,22 @@ void LCD_DrawLine( uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1 , uint16_t
 void PutChar( uint16_t Xpos, uint16_t Ypos, uint8_t ASCI, uint16_t charColor, uint16_t bkColor );
 void GUI_Text(uint16_t Xpos, uint16_t Ypos, uint8_t *str,uint16_t Color, uint16_t bkColor);
 
+/* Prototipi funzioni utili per dinoRun ----------------------------------------------- */
+
+// Disegna un rettangolo di dimensione nota a partire da un origine
+int drawClippedRectangle(int16_t o_x, int16_t o_y, int16_t lenght, int16_t height, uint16_t color);
+int rectangularFrame(int16_t o_x, int16_t o_y, int16_t lenght, int16_t height, uint16_t color, uint16_t thickness);
+
+/*
+Parameters: 
+- (o_x, o_y): posizione sullo schermo
+- (lenght, height): dimensione della matrice logica dello sprite
+- spriteRepresentation1D: matrice piatta di indici, serve per riferire la matriceRGB
+- RGBMatrix: matrice di colori esadecimali
+- scalingFactor: se dovessi voler incrementare la dimensione di qualcosa
+- transparency Flag: modifica il comportamento della funzione quando due elementi si sovrappongono
+*/
+int drawOnScreen(int16_t o_x, int16_t o_y, int16_t lenght, int16_t height, const uint8_t *spriteRepresentation1D, const uint16_t *RGBMatrix, uint8_t scalingFactor, uint8_t transparencyFlag);
 #endif 
 
 /*********************************************************************************************************
